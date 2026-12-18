@@ -314,3 +314,43 @@ async def test_update_reactive_sensor_integrated(
     assert len(integrated_queries) == 1
     assert integrated_queries[0]["begin"] == "1600000000"
     assert integrated_queries[0]["select"] == "[time.iso,Main.wh.d3,reactive.varh.d3]"
+
+
+@pytest.mark.parametrize(
+    ("current_result", "integrated_result"),
+    [
+        pytest.param([[123.4, 5.6]], INTEGRATED_RESULT, id="current_row_too_long"),
+        pytest.param([[]], INTEGRATED_RESULT, id="current_row_too_short"),
+        pytest.param(
+            {"error": "Invalid series: Main"}, INTEGRATED_RESULT, id="current_error"
+        ),
+        pytest.param(
+            CURRENT_RESULT, [["2024-09-02T00:00:00"]], id="integrated_row_too_short"
+        ),
+        pytest.param(
+            CURRENT_RESULT,
+            [["2024-09-02T00:00:00", 4567, 89]],
+            id="integrated_row_too_long",
+        ),
+    ],
+)
+@respx.mock
+async def test_update_malformed_query_result(
+    websession: httpx.AsyncClient,
+    current_result: Any,
+    integrated_result: Any,
+) -> None:
+    """A query answer without one value per series fails like a bad request.
+
+    Values must not be assigned to the wrong sensors by position.
+    """
+    _mock_device(integrated_result, current_result=current_result)
+    iotawatt = Iotawatt(
+        "test", HOST, websession, integratedInterval="d", includeNonTotalSensors=False
+    )
+
+    with pytest.raises(httpx.DecodingError):
+        await iotawatt.update()
+
+    sensors = iotawatt.getSensors()["sensors"]
+    assert sensors["input_0_total_energy"].getValue() is None

@@ -280,8 +280,7 @@ class Iotawatt:
         response = await self._getQuerySelectSeriesCurrent(
             current_query_names, timespan
         )
-        values = response.json()
-        LOGGER.debug("Val: %s", values)
+        values = self._queryRows(response, len(current_query_names))
         if values:
             for idx, entity in enumerate(current_query_entities):
                 sensors[entity].setValue(values[0][idx])
@@ -296,8 +295,9 @@ class Iotawatt:
             integrated_total_query_names, self._integratedInterval
         )
         if integrate_response is not None:
-            values = integrate_response.json()
-            LOGGER.debug("Val: %s", values)
+            values = self._queryRows(
+                integrate_response, len(integrated_total_query_names) + 1
+            )
             # The result is empty when the queried interval is zero-length,
             # e.g. right at the start of the integration period (midnight
             # for "d"). Keep the previous values until the next update.
@@ -329,8 +329,9 @@ class Iotawatt:
                 lifetime_query_names, begin, precision=".d3"
             )
             if integrate_response is not None:
-                values = integrate_response.json()
-                LOGGER.debug("Val: %s", values)
+                values = self._queryRows(
+                    integrate_response, len(lifetime_query_names) + 1
+                )
                 if values:
                     for idx, entity in enumerate(lifetime_query_entities):
                         sensors[entity].setValue(values[0][idx + 1])
@@ -374,14 +375,35 @@ class Iotawatt:
             precision=".d3",
         )
         if integrate_response is not None:
-            values = integrate_response.json()
-            LOGGER.debug("Val: %s", values)
+            values = self._queryRows(
+                integrate_response, len(integrated_query_names) + 1
+            )
             if values:
                 for idx, entity in enumerate(integrated_query_entities):
                     sensors[entity].setValue(values[0][idx + 1])
                     sensors[entity].setBegin(values[0][0])
 
         self._lastUpdateTime = now
+
+    @staticmethod
+    def _queryRows(response: httpx.Response, columns: int) -> list[list[Any]]:
+        """Return the rows of a query answer, checking one value per column.
+
+        The values are assigned to sensors by position, so an answer that is
+        not a list of rows of ``columns`` values (an error answer, or a
+        garbled row) raises ``httpx.DecodingError`` like a failed request
+        instead of putting values on the wrong sensors.
+        """
+        values = response.json()
+        LOGGER.debug("Val: %s", values)
+        if not isinstance(values, list) or not all(
+            isinstance(row, list) and len(row) == columns for row in values
+        ):
+            msg = (
+                f"Unexpected query answer, expected {columns} values per row: {values}"
+            )
+            raise httpx.DecodingError(msg)
+        return values
 
     @staticmethod
     def _removeStaleSensors(sensors: dict[str, Sensor], query: dict[str, Any]) -> None:
