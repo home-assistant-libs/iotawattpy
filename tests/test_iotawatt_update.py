@@ -103,6 +103,34 @@ def _mock_device(
 
 
 @respx.mock
+async def test_mac_address(websession: httpx.AsyncClient) -> None:
+    """The MAC address is available once connected, as used by the sensors."""
+    _mock_device(INTEGRATED_RESULT)
+    iotawatt = Iotawatt("test", HOST, websession)
+    assert iotawatt.mac_address is None
+
+    assert await iotawatt.connect()
+
+    assert iotawatt.mac_address == "deadbeef0001"
+
+    await iotawatt.update()
+
+    sensors = iotawatt.getSensors()["sensors"]
+    assert sensors["input_0"].hub_mac_address == "deadbeef0001"
+
+
+@respx.mock
+async def test_mac_address_login_rejected(websession: httpx.AsyncClient) -> None:
+    """The MAC address stays unknown when the device rejects the login."""
+    respx.get(f"http://{HOST}/status", params={"wifi": "yes"}).respond(401)
+    iotawatt = Iotawatt("test", HOST, websession)
+
+    assert not await iotawatt.connect()
+
+    assert iotawatt.mac_address is None
+
+
+@respx.mock
 async def test_update(websession: httpx.AsyncClient) -> None:
     """A normal update populates current and integrated sensor values."""
     _mock_device(INTEGRATED_RESULT)
