@@ -75,6 +75,14 @@ class Iotawatt:
         self._macAddress = ""
         self._getMACFlag = False
 
+    @property
+    def mac_address(self) -> str | None:
+        """Return the device MAC address without separators.
+
+        ``None`` until ``connect()`` or ``update()`` has read it.
+        """
+        return self._macAddress or None
+
     async def connect(self) -> bool:
         """Test the connection and capture the device MAC address."""
         url = f"http://{self._ip}/status?wifi=yes"
